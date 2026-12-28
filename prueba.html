@@ -2350,7 +2350,7 @@ async function api(datos){
 const flr=n=>Math.floor(n);
 const num=v=>{const n=parseFloat(String(v).replace(/,/g,""));return isNaN(n)?0:n;};
 const fmt=n=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",minimumFractionDigits:0,maximumFractionDigits:0}).format(flr(n)||0);
-const defaultMorning=()=>({fecha:"",id:"",enviado:false,barista:"",hora:"",ventaEfectivo:"",ventaTarjeta:"",transferencias:"",propinaTarjeta:"",otrosIngresos:[],gastos:[],efectivoReal:"",notas:"",recibe:"",contado:"",todoBien:false});
+const defaultMorning=()=>({fecha:"",id:"",enviado:false,barista:"",hora:"",ventaEfectivo:"",ventaTarjeta:"",transferencias:"",propinaTarjeta:"",otrosIngresos:[],gastos:[],total:"",notas:"",recibe:"",totalRecibe:"",todoBien:false});
 const defaultNight=()=>({fecha:"",id:"",barista:"",ventaEfectivo:"",ventaTarjeta:"",transferencias:"",propinaTarjeta:"",gastos:[],otrosIngresos:[],efectivoReal:"",notas:""});
 
 // ── Style helpers ─────────────────────────────────────────────────────────────
@@ -2389,6 +2389,18 @@ function MoneyInput({label,value,onChange,hint,readOnly}){
   );
 }
 
+const FONDO=1500;
+const sinFondo=t=>t===""||t==null?"":Math.round((num(t)-FONDO)*100)/100;
+function Desglose({total}){
+  if(total===""||total==null)return null;
+  const neto=sinFondo(total);
+  const fila=(a,b,extra)=>h("div",{style:{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:13,...extra}},h("span",null,a),h("span",{style:{fontFamily:"monospace",fontWeight:800}},b));
+  return h("div",{style:{background:neto<0?"#fff0f0":"#fdf8f0",border:"1.5px solid "+(neto<0?"#f0b8a8":"#e8d4b8"),borderRadius:10,padding:"10px 14px",margin:"0 0 10px",color:"#2c1f0e"}},
+    fila("Contaste en total",fmt(num(total))),
+    fila("Fondo que se queda en caja","− "+fmt(FONDO),{color:"#8a7560"}),
+    fila("Efectivo del turno",(neto<0?"− ":"")+fmt(Math.abs(neto)),{borderTop:"1px solid #e0c898",marginTop:4,paddingTop:6,color:neto<0?"#c04030":"#2c1f0e"}),
+    neto<0&&h("div",{style:{marginTop:8,fontSize:13,fontWeight:800,color:"#c04030"}},"⚠️ El fondo de $1,500 está incompleto: faltan "+fmt(-neto)+". Repórtalo a gerencia para reponerlo lo antes posible."));
+}
 function DiferenciaBox({teorico,real}){
   if(real==="")return null;
   const dif=num(real)-num(teorico);
@@ -2542,7 +2554,7 @@ function InfoModal({onClose}){
       ),
       showHow&&h("div",{style:{background:"#fdf8f0",border:"1px solid #e0d0b8",borderTop:"none",borderRadius:"0 0 10px 10px",padding:"14px 16px",marginBottom:16}},
         [
-          {n:1,title:"Turno mañana",body:"Al iniciar, verifica que haya $1,500 en caja. Registra ventas de Waiterio, propinas de la terminal y gastos. Al finalizar el turno, ingresa el efectivo real. Quien recibe cuenta, marca Todo bien y se presiona Listo."},
+          {n:1,title:"Turno mañana",body:"Al iniciar, verifica que haya $1,500 en caja. Registra ventas de Waiterio, propinas de la terminal y gastos. Al finalizar el turno, cuenta todo el efectivo, incluido el fondo. Quien recibe cuenta, marca Todo bien y se presiona Listo."},
           {n:2,title:"Entrega de turno",body:"El barista de tarde revisa el resumen del turno mañana desde el botón en el encabezado del corte de cierre."},
           {n:3,title:"Corte de cierre",body:"Al finalizar el turno de tarde. Ingresa totales del día de Waiterio, propinas de la terminal, gastos, y efectivo real sin incluir el fondo de $1,500."},
           {n:4,title:"Si algo no cuadra",body:"Usa el ícono ? junto a ventas. Anota la situación en Notas y avisa a gerencia."},
@@ -2610,7 +2622,7 @@ function MorningSummaryModal({morning,onClose}){
   );
 }
 
-function ConfirmationScreen({title,iconEmoji,rows,teorico,efectivoReal,notas,onBack}){
+function ConfirmationScreen({title,iconEmoji,rows,teorico,efectivoReal,notas,onBack,etiqueta="Efectivo real contado"}){
   return h("div",{style:{minHeight:"100vh",background:"linear-gradient(160deg,#fdf6ec 0%,#f5ece0 100%)",paddingBottom:40}},
     h("div",{style:{background:"#4a7a3a",padding:"14px 20px",display:"flex",alignItems:"center",gap:12}},
       h("span",{style:{fontSize:20}},"✅"),
@@ -2630,7 +2642,7 @@ function ConfirmationScreen({title,iconEmoji,rows,teorico,efectivoReal,notas,onB
         ),
         efectivoReal!==""&&h(Fragment,null,
           h("div",{style:{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid #f5efe8"}},
-            h("span",{style:{fontSize:13,color:"#6b5a47"}},"Efectivo real contado"),
+            h("span",{style:{fontSize:13,color:"#6b5a47"}},etiqueta),
             h("span",{style:{fontFamily:"monospace",fontWeight:700}},fmt(num(efectivoReal)))
           ),
           h(DiferenciaBox,{teorico,real:efectivoReal})
@@ -2869,14 +2881,14 @@ function App(){
 
   const handleSendMorning=async()=>{
     const m=morning;
-    const pide=!m.barista?"Elige quién entrega el turno.":m.ventaEfectivo===""?"Falta la venta en efectivo (pon 0 si no hubo).":m.efectivoReal===""?"Falta el efectivo contado.":sinNombre(m.gastos)?"Elige a quién se le pagó el sueldo.":!m.recibe?"Elige quién recibe el turno.":m.recibe===m.barista?"Quien recibe debe ser otra persona.":m.contado===""?"Quien recibe debe contar el efectivo y anotarlo.":"";
+    const pide=!m.barista?"Elige quién entrega el turno.":m.ventaEfectivo===""?"Falta la venta en efectivo (pon 0 si no hubo).":m.total===""?"Falta el efectivo contado.":sinNombre(m.gastos)?"Elige a quién se le pagó el sueldo.":!m.recibe?"Elige quién recibe el turno.":m.recibe===m.barista?"Quien recibe debe ser otra persona.":m.totalRecibe===""?"Quien recibe debe contar el efectivo y anotarlo.":"";
     if(pide){setFalta(pide);return;}
     const id=m.id||nuevoId("manana"),hora=m.hora||new Date().toTimeString().slice(0,5),fecha=m.fecha||fechaHoy();
     setM({...m,id,hora,fecha});
-    const ok=await enviar({id,tipo:"manana",fecha,barista:m.barista,hora,recibe:m.recibe,contado:num(m.contado),todoBien:!!m.todoBien,
+    const ok=await enviar({id,tipo:"manana",fecha,barista:m.barista,hora,recibe:m.recibe,contado:sinFondo(m.totalRecibe),todoBien:!!m.todoBien,
       ventaEfectivo:num(m.ventaEfectivo),ventaTarjeta:num(m.ventaTarjeta),transferencias:num(m.transferencias),propinaTarjeta:num(m.propinaTarjeta),propinaNeta:propinaMananaNeta2,
       otros:totalOtrosM,otrosDetalle:otrosDe(m.otrosIngresos),gastosCaja:totalGastosCajaM,gastosGerencia:totalGastosCarteraM,
-      gastos:limpio(m.gastos),efectivoTeorico:efectivoTeoricoM,efectivoReal:num(m.efectivoReal),diferencia:num(m.efectivoReal)-efectivoTeoricoM,notas:m.notas});
+      gastos:limpio(m.gastos),efectivoTeorico:efectivoTeoricoM,efectivoReal:sinFondo(m.total),diferencia:sinFondo(m.total)-efectivoTeoricoM,notas:m.notas});
     if(ok)setMorningConfirmed(true);
   };
 
@@ -2939,7 +2951,7 @@ function App(){
       totalGastosCajaM>0&&{label:"− Gastos de caja",value:"−"+fmt(totalGastosCajaM),color:"#c97a4a"},
       totalGastosCarteraM>0&&{label:"Gastos de cartera 👜",value:fmt(totalGastosCarteraM),color:"#a09080"},
     ];
-    return h(ConfirmationScreen,{title:"Resumen Turno Mañana",iconEmoji:"🌤",rows,teorico:efectivoTeoricoM,efectivoReal:morning.efectivoReal,notas:morning.notas,onBack:()=>{setMorningConfirmed(false);setStep("menu");}});
+    return h(ConfirmationScreen,{title:"Resumen Turno Mañana",iconEmoji:"🌤",rows,teorico:efectivoTeoricoM,efectivoReal:sinFondo(morning.total),etiqueta:"Efectivo del turno (sin fondo)",notas:morning.notas,onBack:()=>{setMorningConfirmed(false);setStep("menu");}});
   }
 
   // ── NIGHT CONFIRMATION ────────────────────────────────────────────────────
@@ -3005,8 +3017,9 @@ function App(){
       ),
       h(Card,null,
         h(SectionHeader,{icon:"💰",title:"Conteo de caja",accent:"#2c7a4a"}),
-        h(MoneyInput,{label:"Efectivo real contado",value:morning.efectivoReal,onChange:v=>setM({...morning,efectivoReal:v}),hint:"Sin incluir el fondo de $1,500"}),
-        h(DiferenciaBox,{teorico:efectivoTeoricoM,real:morning.efectivoReal})
+        h(MoneyInput,{label:"Todo el efectivo en caja",value:morning.total,onChange:v=>setM({...morning,total:v}),hint:"Cuenta todo, con los $1,500 del fondo"}),
+        h(Desglose,{total:morning.total}),
+        h(DiferenciaBox,{teorico:efectivoTeoricoM,real:sinFondo(morning.total)})
       ),
       h(Card,null,
         h(SectionHeader,{icon:"📝",title:"Notas del turno",accent:"#7a7a9a"}),
@@ -3018,14 +3031,15 @@ function App(){
         h(Label,null,"Quién recibe"),
         h(Persona,{key:morning.fecha,valor:morning.recibe,lista,onChange:v=>setM({...morning,recibe:v})}),
         h("div",{style:{height:10}}),
-        h(MoneyInput,{label:"Efectivo que contaste al recibir",value:morning.contado,onChange:v=>setM({...morning,contado:v}),hint:"Sin incluir el fondo de $1,500"}),
+        h(MoneyInput,{label:"Efectivo que contaste al recibir",value:morning.totalRecibe,onChange:v=>setM({...morning,totalRecibe:v}),hint:"Cuenta todo, con los $1,500 del fondo"}),
+        h(Desglose,{total:morning.totalRecibe}),
         h("label",{style:{display:"flex",alignItems:"center",gap:10,fontSize:15,fontWeight:800,color:"#2c1f0e",cursor:"pointer"}},
           h("input",{type:"checkbox",checked:morning.todoBien,onChange:e=>setM({...morning,todoBien:e.target.checked}),style:{width:22,height:22,accentColor:"#4a7a3a"}}),"Todo bien")
       ),
       falta&&h("div",{style:{color:"#c04030",fontWeight:800,fontSize:13,textAlign:"center",marginBottom:8}},falta),
       h("button",{onClick:handleSendMorning,disabled:enviando,style:{width:"100%",padding:"14px",background:enviando?"#a0907a":"#2c1f0e",color:"#fff",border:"none",borderRadius:12,fontWeight:800,fontSize:14,cursor:"pointer"}},enviando?"Enviando… espera la confirmación":morning.enviado?"Ya enviado · Enviar corrección":"Listo — Enviar corte de mañana"),
       h("div",{style:{background:"#fffbee",border:"1px solid #f0dfa0",borderRadius:10,padding:"10px 14px",marginTop:12,fontSize:12,color:"#7a6020"}},
-        "⚠️ Si al iniciar el turno la caja no tenía exactamente ",h("strong",null,"$1,500"),", reporta a gerencia."
+        "⚠️ Si al iniciar el turno la caja no tenía exactamente ",h("strong",null,"$1,500"),", repórtalo a gerencia ",h("strong",null,"lo antes posible"),"."
       )
     )
   );
@@ -3108,7 +3122,7 @@ function App(){
       ),
       h(Card,null,
         h(SectionHeader,{icon:"💰",title:"Conteo de caja",accent:"#2c7a4a"}),
-        h(MoneyInput,{label:"Efectivo real contado",value:night.efectivoReal,onChange:v=>setN({...night,efectivoReal:v}),hint:"Sin incluir el fondo de $1,500"}),
+        h(MoneyInput,{label:"Efectivo real contado",value:night.efectivoReal,onChange:v=>setN({...night,efectivoReal:v}),hint:"Aparta los $1,500 para mañana y no los cuentes"}),
         h(DiferenciaBox,{teorico:efectivoTeorico,real:night.efectivoReal})
       ),
       h(Card,null,
