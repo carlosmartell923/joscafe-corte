@@ -2337,7 +2337,7 @@ const STORAGE_PEND="joscafe_corte_pendientes",STORAGE_LISTA="joscafe_corte_baris
 const leerLS=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}};
 const ponerLS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
 // Fecha local (no UTC). Antes de las 5 am todavía cuenta como el día anterior.
-const fechaHoy=()=>{const d=new Date(Date.now()-5*3600e3);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const fechaHoy=()=>{const d=new Date(Date.now()-6*3600e3);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const fechaBonita=f=>new Date(f+"T12:00:00").toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"});
 const nuevoId=t=>t+"-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
 async function api(datos){
@@ -2800,14 +2800,19 @@ function Gerencia({lista,onBack}){
   const [dias,setDias]=useState(null);
   const [solicitudes,setSolicitudes]=useState([]);
   const [avisos,setAvisos]=useState([]);
+  const [atendidos,setAtendidos]=useState([]);
+  const [verAvisos,setVerAvisos]=useState(false);
+  const [verAtendidos,setVerAtendidos]=useState(false);
+  const [manana,setManana]=useState("");
+  const gastoVacio=()=>({tipo:"Sueldo",persona:"",categoria:"",monto:"",nota:"",origen:"",fecha:fechaHoy(),id:nuevoId("g")});
+  const [gasto,setGasto]=useState(gastoVacio);
   const [ocupado,setOcupado]=useState(false);
   const [aviso,setAviso]=useState("");
   const [texto,setTexto]=useState("");
   const [previa,setPrevia]=useState(null);
-  const [sueldo,setSueldo]=useState(()=>({persona:"",monto:"",fecha:fechaHoy(),id:nuevoId("aparte")}));
-  const [abierto,setAbierto]=useState(fechaHoy());
+  const [abierto,setAbierto]=useState(null);
   const hacer=async(fn)=>{setOcupado(true);setAviso("");try{await fn();}catch(e){setAviso("⚠️ "+e.message);}setOcupado(false);};
-  const cargar=async(clave=pin)=>{const r=await api({accion:"gerencia",pin:clave});setDias(r.dias);setSolicitudes(r.solicitudes||[]);setAvisos(r.avisos||[]);};
+  const cargar=async(clave=pin)=>{const r=await api({accion:"gerencia",pin:clave});setDias(r.dias);setSolicitudes(r.solicitudes||[]);setAvisos(r.avisos||[]);setAtendidos(r.atendidos||[]);setAbierto(x=>x===null?(r.dias.find(d=>d.cierres.length)||r.dias[0]).fecha:x);};
   const teclear=async t=>{
     if(ocupado)return;
     const nuevo=t==="⌫"?pin.slice(0,-1):(pin+t).slice(0,4);
@@ -2833,6 +2838,13 @@ function Gerencia({lista,onBack}){
   const caja={...s.select,boxSizing:"border-box",marginBottom:8};
   const fila=(a,b,fuerte)=>h("div",{key:a,style:{display:"flex",justifyContent:"space-between",gap:10,padding:"3px 0",fontSize:13,fontWeight:fuerte?800:400}},h("span",{style:{color:"#6b5a47"}},a),h("span",{style:{fontFamily:"monospace",textAlign:"right"}},b));
   const dif=v=>{const n=Number(v)||0;return n===0?"✅ Cuadra":(Math.abs(n)>5?"⚠️ ":"")+(n<0?"Faltan ":"Sobran ")+fmt(Math.abs(n));};
+  const aviso_=(x,accion,texto,estilo)=>h("div",{key:x.id,style:{borderTop:"1px solid #f0e8de",padding:"8px 0"}},
+    h("div",{style:{fontSize:11,color:"#a09080"}},x.fecha.split("-").reverse().slice(0,2).join("/")),
+    h("div",{style:{fontSize:13,marginBottom:8}},x.texto),
+    h("button",{disabled:ocupado,style:estilo,onClick:()=>hacer(async()=>{await api({accion,pin,id:x.id});await cargar();})},texto));
+  const dos=hijos=>h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}},hijos);
+  const opcion=(t,si,onClick)=>h("button",{key:t,"aria-pressed":si,onClick,style:{padding:"11px",borderRadius:10,border:si?"2px solid #2c1f0e":"1.5px solid #e8dfd4",background:si?"#f5ebdd":"#fff",fontWeight:800,fontSize:13,color:"#2c1f0e",cursor:"pointer"}},t);
+  const gastoListo=num(gasto.monto)>0&&gasto.origen&&gasto.fecha&&(gasto.tipo==="Sueldo"?gasto.persona:gasto.categoria);
   const corte=(c,cierre,i)=>h("div",{key:(cierre?"c":"m")+i,style:{borderTop:"1px solid #f0e8de",paddingTop:8,marginTop:8}},
     h("div",{style:{fontWeight:800,fontSize:13,marginBottom:4}},cierre?"🌙 Corte del día · "+c.barista:"🌤 Mañana · entregó "+c.barista+(c.recibe?", recibió "+c.recibe:"")),
     cierre&&fila("Efectivo a entregar",fmt(c.real),true),fila("Diferencia",dif(c.dif),true),
@@ -2841,21 +2853,22 @@ function Gerencia({lista,onBack}){
     fila("Venta efectivo",fmt(c.efectivo)),fila("Venta tarjeta",fmt(c.tarjeta)),fila("Transferencias",fmt(c.transf)),
     fila("Propinas tarjeta",fmt(c.propinas)),cierre&&fila("Propinas pagadas",fmt(c.propinasPagadas)),
     c.hora&&fila("Hora",horaBonita(c.hora)),c.cobro&&fila("⇄ Cobro mal registrado",c.cobro),c.cobro&&fila("Efectivo real",fmt(c.efectivoReal),true),c.cobro&&fila("Tarjeta real",fmt(c.tarjetaReal),true),
-    h(CobroMal,{mal:null,ventas:{Efectivo:c.efectivo,Tarjeta:c.tarjeta,Transferencia:c.transf},onChange:()=>{},onGuardar:mal=>hacer(async()=>{await api({accion:"cobro",pin,fecha:c.fecha,tipo:cierre?"cierre":"manana",mal});await cargar();setAviso("✅ Cobro corregido.");})}),
-    c.cobro&&h("button",{disabled:ocupado,onClick:()=>hacer(async()=>{await api({accion:"cobro",pin,fecha:c.fecha,tipo:cierre?"cierre":"manana",mal:null});await cargar();setAviso("Corrección quitada.");}),style:{background:"none",border:"none",color:"#c04030",fontSize:12,textDecoration:"underline",cursor:"pointer",padding:0,display:"block"}},"Quitar la corrección"),
     c.otros>0&&fila("Otros ingresos",fmt(c.otros)),fila("Gastos de caja",fmt(c.gastos)),cierre&&c.cartera>0&&fila("De cartera",fmt(c.cartera)),
     c.notas&&h("div",{style:{fontSize:12,background:"#fff8ee",borderRadius:8,padding:"6px 8px",marginTop:4}},c.notas));
   return h("div",{style:{minHeight:"100vh",background:"#fdf6ec",paddingBottom:40}},
     h("div",{style:{background:"#2c1f0e",padding:"14px 20px",display:"flex",gap:12,alignItems:"center",color:"#fff",fontWeight:800,fontSize:14}},
-      h("button",{onClick:onBack,style:{background:"none",border:"none",color:"#c9a96e",fontSize:20,cursor:"pointer"}},"←"),"Gerencia"),
+      h("button",{onClick:()=>verAvisos?setVerAvisos(false):onBack(),style:{background:"none",border:"none",color:"#c9a96e",fontSize:20,cursor:"pointer"}},"←"),verAvisos?"Avisos":"Gerencia",
+      h("button",{"aria-label":"Avisos",onClick:()=>setVerAvisos(!verAvisos),style:{marginLeft:"auto",background:avisos.length?"#c97a4a":"none",border:"none",borderRadius:20,padding:"6px 12px",color:"#fff",fontWeight:800,fontSize:14,cursor:"pointer"}},"🔔"+(avisos.length?" ("+avisos.length+")":""))),
     h("div",{style:{padding:"18px 16px",maxWidth:480,margin:"0 auto"}},
       aviso&&h("div",{style:{background:"#fff8ee",border:"1px solid #f0dfa8",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13}},aviso),
-      h(Fragment,null,
-        avisos.length>0&&h(Card,null,h(SectionHeader,{icon:"🔔",title:"Pendientes ("+avisos.length+")"}),
-          avisos.map(x=>h("div",{key:x.id,style:{borderTop:"1px solid #f0e8de",padding:"8px 0"}},
-            h("div",{style:{fontSize:11,color:"#a09080"}},x.fecha.split("-").reverse().slice(0,2).join("/")),
-            h("div",{style:{fontSize:13,marginBottom:8}},x.texto),
-            h("button",{disabled:ocupado,style:boton,onClick:()=>hacer(async()=>{await api({accion:"atendido",pin,id:x.id});await cargar();})},"Atendido")))),
+      verAvisos?h(Fragment,null,
+        h(Card,null,
+          !avisos.length&&h("div",{style:{fontSize:13,color:"#8a7560"}},"Sin avisos pendientes ✅"),
+          avisos.map(x=>aviso_(x,"atendido","Atendido",boton))),
+        atendidos.length>0&&h(Card,null,
+          h("button",{onClick:()=>setVerAtendidos(!verAtendidos),style:{background:"none",border:"none",padding:0,cursor:"pointer",fontWeight:800,fontSize:13,color:"#8a7560"}},(verAtendidos?"▾":"▸")+" Atendidos ("+atendidos.length+")"),
+          verAtendidos&&atendidos.map(x=>aviso_(x,"pendiente","Regresar a pendiente",{...boton,background:"#d4c8b8"})))
+      ):h(Fragment,null,
         solicitudes.length>0&&h(Card,null,h(SectionHeader,{icon:"✎",title:"Correcciones pedidas"}),
           solicitudes.map(x=>h("div",{key:x.id,style:{borderTop:"1px solid #f0e8de",padding:"8px 0"}},
             h("div",{style:{fontSize:13,marginBottom:8}},x.antes+" → "+(x.campo==="Borrar gasto"?"borrar":x.campo==="Monto"?fmt(num(x.valor)):x.campo+": "+x.valor)),
@@ -2865,16 +2878,19 @@ function Gerencia({lista,onBack}){
             h("span",null,(i===0?"Hoy · ":"")+d.titulo),
             h("span",{style:{fontSize:12,color:"#8a7560"}},d.cierres.length?dif(d.cierres[d.cierres.length-1].dif):(i===0?"Sin cierre aún":"⚠️ Sin cierre"))),
           abierto===d.fecha&&h("div",null,
-            d.mananas.map((c,j)=>corte(c,false,j)),d.cierres.map((c,j)=>corte(c,true,j)),
-            d.gastos.length>0&&h("div",{style:{borderTop:"1px solid #f0e8de",paddingTop:8,marginTop:8}},
+            d.cierres.map((c,j)=>corte(c,true,j)),
+            (d.gastos.length>0||d.cierres.some(c=>c.otros>0))&&h("div",{style:{background:"#faf4ea",border:"1px solid #eee2d0",borderRadius:10,padding:"8px 10px",marginTop:10}},
               h("div",{style:{fontWeight:800,fontSize:13,marginBottom:4}},"Movimientos"),
               d.gastos.map((g,j)=>h("div",{key:j,style:{display:"flex",justifyContent:"space-between",gap:10,fontSize:12,padding:"3px 0"}},
                 h("span",null,h("b",null,g.categoria+(g.pagadoA?" a "+g.pagadoA:"")),g.nota?" · "+g.nota:"",h("span",{style:{display:"block",color:"#a09080",fontSize:11}},g.de.replace(" ·  ·"," ·").replace(/ · $/,""))),
-                h("span",{style:{fontFamily:"monospace"}},fmt(g.cantidad))))),
+                h("span",{style:{fontFamily:"monospace"}},"−"+fmt(g.cantidad)))),
+              d.cierres.filter(c=>c.otros>0).map((c,j)=>h("div",{key:"i"+j,style:{display:"flex",justifyContent:"space-between",fontSize:12,padding:"3px 0"}},h("b",null,"Otros ingresos"),h("span",{style:{fontFamily:"monospace"}},"+"+fmt(c.otros))))),
+            d.mananas.length>0&&h("button",{onClick:()=>setManana(manana===d.fecha?"":d.fecha),style:{width:"100%",textAlign:"left",background:"none",border:"none",borderTop:"1px solid #f0e8de",padding:"10px 0 0",marginTop:8,cursor:"pointer",fontWeight:800,fontSize:13,color:"#2c1f0e"}},(manana===d.fecha?"▾":"▸")+" 🌤 Mañana · "+d.mananas.map(c=>c.barista).join(", ")),
+            manana===d.fecha&&d.mananas.map((c,j)=>corte(c,false,j)),
             !d.cierres.length&&!d.mananas.length&&!d.gastos.length&&h("div",{style:{fontSize:12,color:"#b0a090",marginTop:8}},"Sin registros."))
         )),
         h(Card,null,h(SectionHeader,{icon:"📋",title:"Subir un corte de WhatsApp"}),
-          h("textarea",{value:texto,onChange:e=>{setTexto(e.target.value);setPrevia(null);},rows:4,placeholder:"Pega aquí el mensaje completo",style:{...s.textarea,marginBottom:8}}),
+          h("textarea",{value:texto,onChange:e=>{setTexto(e.target.value);setPrevia(null);},rows:1,wrap:"off",placeholder:"Pega aquí el mensaje completo",style:{...s.textarea,marginBottom:8,height:44,minHeight:0,resize:"none",overflow:"hidden"}}),
           !previa?h("button",{disabled:ocupado||!texto,style:boton,onClick:()=>hacer(async()=>setPrevia(await api({accion:"revisar",pin,texto})))},ocupado?"Revisando…":"Revisar corte")
           :h("div",null,
             h("div",{style:{fontWeight:800,fontSize:14,marginBottom:6}},(previa.corte.tipo==="cierre"?"🌙 Corte del día":"🌤 Corte de la mañana")+" · "+previa.corte.barista),
@@ -2885,11 +2901,17 @@ function Gerencia({lista,onBack}){
             previa.avisos.map((a,i)=>h("div",{key:i,style:{fontSize:13,fontWeight:700,color:a[0]==="✅"?"#2d7a4a":"#c04030",padding:"3px 0"}},a)),
             h("button",{disabled:ocupado||previa.repetido,style:{...boton,marginTop:8,opacity:previa.repetido?0.4:1},onClick:()=>hacer(async()=>{const r=await api({accion:"importar",pin,texto,fecha:previa.fecha});setTexto("");setPrevia(null);await cargar();setAviso(r.repetido?"Ese corte ya estaba guardado.":"✅ Corte guardado ("+r.fecha+").");})},ocupado?"Un momentito…":"Guardar corte")
           )),
-        h(Card,null,h(SectionHeader,{icon:"💵",title:"Sueldo pagado aparte"}),
-          h(Persona,{key:sueldo.id,valor:sueldo.persona,lista,onChange:v=>setSueldo(x=>({...x,persona:v}))}),
-          h("input",{type:"number",placeholder:"Monto",value:sueldo.monto,onChange:e=>setSueldo({...sueldo,monto:e.target.value}),style:{...caja,marginTop:8}}),
-          h("input",{type:"date",value:sueldo.fecha,onChange:e=>setSueldo({...sueldo,fecha:e.target.value}),style:caja}),
-          h("button",{disabled:ocupado||!sueldo.persona||!num(sueldo.monto),style:boton,onClick:()=>hacer(async()=>{await api({accion:"sueldoAparte",pin,...sueldo,monto:num(sueldo.monto)});setSueldo({persona:"",monto:"",fecha:fechaHoy(),id:nuevoId("aparte")});await cargar();setAviso("✅ Sueldo anotado.");})},ocupado?"Espera…":"Anotar sueldo"))
+        h(Card,null,h(SectionHeader,{icon:"💵",title:"Registrar gasto"}),
+          dos(["Sueldo","Otro gasto"].map(t=>opcion(t,gasto.tipo===t,()=>setGasto({...gasto,tipo:t})))),
+          gasto.tipo==="Sueldo"?h(Persona,{key:gasto.id,valor:gasto.persona,lista,onChange:v=>setGasto(x=>({...x,persona:v}))})
+          :h(Fragment,null,
+            h("select",{"aria-label":"Categoría",value:gasto.categoria,onChange:e=>setGasto({...gasto,categoria:e.target.value}),style:caja},
+              h("option",{value:""},"Elegir categoría…"),DEFAULT_CATEGORIES.filter(c=>c!=="Sueldo").map(c=>h("option",{key:c},c))),
+            h("input",{type:"text",placeholder:"Nota",value:gasto.nota,onChange:e=>setGasto({...gasto,nota:e.target.value}),style:caja})),
+          h("input",{type:"number",placeholder:"Monto",value:gasto.monto,onChange:e=>setGasto({...gasto,monto:e.target.value}),style:{...caja,marginTop:8}}),
+          dos([["caja","De caja"],["cartera","De cartera"]].map(([v,t])=>opcion(t,gasto.origen===v,()=>setGasto({...gasto,origen:v})))),
+          h("input",{type:"date",value:gasto.fecha,onChange:e=>setGasto({...gasto,fecha:e.target.value}),style:caja}),
+          h("button",{disabled:ocupado||!gastoListo,style:{...boton,opacity:gastoListo?1:0.4},onClick:()=>hacer(async()=>{const sueldo=gasto.tipo==="Sueldo";await api({accion:"gastoGerencia",pin,id:gasto.id,fecha:gasto.fecha,origen:gasto.origen,monto:num(gasto.monto),categoria:sueldo?"Sueldo":gasto.categoria,persona:sueldo?gasto.persona:"",nota:sueldo?"":gasto.nota});setGasto(gastoVacio());await cargar();setAviso("✅ Gasto guardado.");})},ocupado?"Un momentito…":"Guardar gasto"))
       )
     )
   );
@@ -3129,7 +3151,7 @@ function App(){
         h("span",{style:{fontSize:26}},"🌙"),
         h("div",null,h("div",{style:{fontWeight:800,fontSize:14,color:"#fff"}},"Corte de Cierre"),h("div",{style:{fontSize:12,color:"#c9a96e",marginTop:2}},"Al finalizar el turno de tarde"))
       ),
-      h("button",{onClick:()=>setStep("gasto"),style:{width:"100%",padding:"13px",marginTop:12,background:"#fff5ee",border:"1.5px dashed #e8c4a0",borderRadius:14,cursor:"pointer",color:"#c97a4a",fontWeight:800,fontSize:14}},"+ Gasto")
+      h("button",{onClick:()=>setStep("gasto"),style:{display:"block",width:"60%",margin:"28px auto 0",padding:"11px",background:"#fff5ee",border:"1.5px dashed #e8c4a0",borderRadius:14,cursor:"pointer",color:"#c97a4a",fontWeight:800,fontSize:14}},"+ Gasto")
     ),
     h("p",{style:{marginTop:32,fontSize:11,color:"#b0a090",textAlign:"center"}},new Date().toLocaleDateString("es-MX",{weekday:"long",year:"numeric",month:"long",day:"numeric"})),
     h("button",{"aria-label":"Gerencia",onClick:()=>setStep("gerencia"),style:{position:"absolute",bottom:24,left:12,width:56,height:44,background:"none",border:"none",color:"#b8a792",fontSize:20,fontWeight:700,cursor:"pointer"}},"⋯"),
