@@ -2799,6 +2799,7 @@ function Gerencia({lista,onBack}){
   const [pin,setPin]=useState("");
   const [dias,setDias]=useState(null);
   const [solicitudes,setSolicitudes]=useState([]);
+  const [avisos,setAvisos]=useState([]);
   const [ocupado,setOcupado]=useState(false);
   const [aviso,setAviso]=useState("");
   const [texto,setTexto]=useState("");
@@ -2806,7 +2807,7 @@ function Gerencia({lista,onBack}){
   const [sueldo,setSueldo]=useState(()=>({persona:"",monto:"",fecha:fechaHoy(),id:nuevoId("aparte")}));
   const [abierto,setAbierto]=useState(fechaHoy());
   const hacer=async(fn)=>{setOcupado(true);setAviso("");try{await fn();}catch(e){setAviso("⚠️ "+e.message);}setOcupado(false);};
-  const cargar=async(clave=pin)=>{const r=await api({accion:"gerencia",pin:clave});setDias(r.dias);setSolicitudes(r.solicitudes||[]);};
+  const cargar=async(clave=pin)=>{const r=await api({accion:"gerencia",pin:clave});setDias(r.dias);setSolicitudes(r.solicitudes||[]);setAvisos(r.avisos||[]);};
   const teclear=async t=>{
     if(ocupado)return;
     const nuevo=t==="⌫"?pin.slice(0,-1):(pin+t).slice(0,4);
@@ -2850,6 +2851,11 @@ function Gerencia({lista,onBack}){
     h("div",{style:{padding:"18px 16px",maxWidth:480,margin:"0 auto"}},
       aviso&&h("div",{style:{background:"#fff8ee",border:"1px solid #f0dfa8",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13}},aviso),
       h(Fragment,null,
+        avisos.length>0&&h(Card,null,h(SectionHeader,{icon:"🔔",title:"Pendientes ("+avisos.length+")"}),
+          avisos.map(x=>h("div",{key:x.id,style:{borderTop:"1px solid #f0e8de",padding:"8px 0"}},
+            h("div",{style:{fontSize:11,color:"#a09080"}},x.fecha.split("-").reverse().slice(0,2).join("/")),
+            h("div",{style:{fontSize:13,marginBottom:8}},x.texto),
+            h("button",{disabled:ocupado,style:boton,onClick:()=>hacer(async()=>{await api({accion:"atendido",pin,id:x.id});await cargar();})},"Atendido")))),
         solicitudes.length>0&&h(Card,null,h(SectionHeader,{icon:"✎",title:"Correcciones pedidas"}),
           solicitudes.map(x=>h("div",{key:x.id,style:{borderTop:"1px solid #f0e8de",padding:"8px 0"}},
             h("div",{style:{fontSize:13,marginBottom:8}},x.antes+" → "+(x.campo==="Borrar gasto"?"borrar":x.campo==="Monto"?fmt(num(x.valor)):x.campo+": "+x.valor)),
